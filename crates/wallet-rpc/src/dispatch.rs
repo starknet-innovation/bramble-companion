@@ -705,12 +705,32 @@ async fn handle(state: &ServerState, token: Option<&str>, req: Request) -> Handl
     }
 }
 
-/// Approval that honors an active permission grant: while a client's grant is
-/// active, its **own-account** operations auto-approve (no menu-bar prompt).
-/// Funding, pairing, and wallet-config changes never call this — they always
-/// prompt (funding spends the user's manager account; the rest change shared
-/// state). The agent is independently scoped to its own accounts, so a grant's
-/// blast radius is limited to accounts the agent controls.
+/// The error for a failed declare fee estimate. A bare JSON-RPC `-32603
+/// Internal error` there means the node could not simulate the declare: some
+/// providers can't run Sierra 1.10 classes yet, the only version Sepolia
+/// accepts (#90). The node gives no detail, so say what to do instead.
+pub(crate) fn declare_estimate_error(e: crate::node::NodeError) -> WalletRpcError {
+    let internal = match &e {
+        crate::node::NodeError::Rpc(m) => {
+            serde_json::from_str::<Value>(m)
+                .ok()
+                .and_then(|v| v.get("code").and_then(Value::as_i64))
+                == Some(-32603)
+        }
+        _ => false,
+    };
+    if internal {
+        WalletRpcError::Node(format!(
+            "{e}: the RPC node could not simulate this declare to estimate its fee, and gave no \
+             reason. Some providers can't run Sierra 1.10 classes yet. Pass resource_bounds to skip \
+             the estimate (the broadcast itself still works), or have the user set another node \
+             in Settings → Advanced (empty = Bramble's wallet gateway)."
+        ))
+    } else {
+        WalletRpcError::Node(e.to_string())
+    }
+}
+
 /// The account at `address` (normalized) if it is in `client`'s scope, else
 /// `Forbidden`.
 pub(crate) async fn scope_account(
@@ -728,6 +748,12 @@ pub(crate) async fn scope_account(
     found
 }
 
+/// Approval that honors an active permission grant: while a client's grant is
+/// active, its **own-account** operations auto-approve (no menu-bar prompt).
+/// Funding, pairing, and wallet-config changes never call this — they always
+/// prompt (funding spends the user's manager account; the rest change shared
+/// state). The agent is independently scoped to its own accounts, so a grant's
+/// blast radius is limited to accounts the agent controls.
 pub(crate) async fn gated_approval(
     state: &ServerState,
     client: &PairedClient,
@@ -1390,7 +1416,7 @@ async fn handle_add_declare(
             let padded = node
                 .estimate_declare(&sender, &compiled_class_hash, cc, &nonce)
                 .await
-                .map_err(|e| WalletRpcError::Node(e.to_string()))?;
+                .map_err(declare_estimate_error)?;
             crate::fee::fit_bounds_to_balance(node.as_ref(), &sender, padded, 0).await?
         }
     };
@@ -2441,4 +2467,32 @@ pub(crate) fn normalize_address(s: &str) -> Result<String, WalletRpcError> {
     let f = Felt::from_hex(s)
         .map_err(|_| WalletRpcError::InvalidRequest("invalid account_address".into()))?;
     Ok(address_hex(&f))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::node::NodeError;
+
+    #[test]
+    fn an_internal_error_on_a_declare_estimate_says_what_to_do() {
+        let e = declare_estimate_error(NodeError::Rpc(
+            r#"{"code":-32603,"message":"Internal error"}"#.into(),
+        ));
+        let m = e.message();
+        assert!(
+            m.contains("Internal error") && m.contains("resource_bounds"),
+            "{m}"
+        );
+        assert_eq!(e.code(), -32004, "same code as any node error");
+    }
+
+    #[test]
+    fn other_declare_estimate_errors_pass_through() {
+        let raw = r#"{"code":41,"message":"Transaction execution error"}"#;
+        let m = declare_estimate_error(NodeError::Rpc(raw.into())).message();
+        assert!(m.contains(raw) && !m.contains("resource_bounds"), "{m}");
+        let m = declare_estimate_error(NodeError::Transport("timeout".into())).message();
+        assert!(!m.contains("resource_bounds"), "{m}");
+    }
 }
