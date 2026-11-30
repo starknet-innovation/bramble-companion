@@ -129,6 +129,15 @@ methods, which are **parked** rather than pending — see
 
 ## Node (broadcast & fee estimation)
 
+**Rate limiting (#82).** Remote services, and Bramble's wallet gateway in particular, rate-limit per
+client. `gateway::send_with_backoff` wraps the node client (`HttpStarknetRpc`), the STRK20
+paymaster and the JSON-RPC deposit prover: after an HTTP 429 it resends at most three times,
+waiting `Retry-After` seconds when given, else 2, 4 and 8 s, never more than 30 s per wait. A 429
+was refused before processing, so resending even a paymaster execute cannot submit twice. If the
+429 persists, the caller gets an error containing `gateway::RATE_LIMITED` ("rate limited (HTTP 429)
+after retrying with backoff: wait a minute and try again"). The bundled prover CLI makes its own
+RPC calls and does not use this; its 429s are classified in `prover::snip36`.
+
 `node.rs` is the I/O seam for Starknet (Phase 2). `StarknetRpc` (trait) exposes
 `get_nonce`, `estimate_invoke`, `add_invoke`; `HttpStarknetRpc` is the reqwest
 JSON-RPC impl. Nodes are kept **per network** (`HashMap<ChainId, _>` behind an `RwLock`), so

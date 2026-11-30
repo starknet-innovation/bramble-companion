@@ -22,6 +22,7 @@ pub mod data_migration;
 pub mod dispatch;
 pub mod error;
 pub mod fee;
+pub mod gateway;
 pub mod jsonrpc;
 pub mod log;
 pub mod node;
