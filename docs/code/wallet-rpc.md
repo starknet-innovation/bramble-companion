@@ -103,6 +103,7 @@ the canonical pool). An optional `pool_address` param only asserts it; a
 mismatch is `114`. Prompts flag a non-canonical pool. See
 [`strk20.md`](./strk20.md#which-pool).
 | `companion_signAndProve` | paired | **yes** | sign the SNIP-36 **virtual tx (Tx A)** + prove it on-device in one call → `{job_id, transaction_hash}`. Requires explicit `resource_bounds` (a virtual tx carries private calldata — never fee-estimate it online). Tx A is **not** proof-carrying; the on-chain verifier tx (Tx B) is broadcast separately via `wallet_addInvokeTransaction` (its calldata is app-specific). See [`prover.md`](./prover.md) |
+| `companion_sponsorTransaction` | paired | **yes** | sponsored transaction (#74): `calls` run as `account_address` through SNIP-9 v2 `execute_from_outside_v2`, sent and paid for by `sponsor_address`. Both accounts in the caller's scope; the user account must be deployed. The outside-execution window is based on the latest block timestamp, not the local clock. The user's signature is made before the prompt (the sponsor's fee can only be estimated with it) and names the sponsor as the only caller; nothing is returned or sent on refusal. `src/sponsor.rs` |
 
 `wallet_addInvokeTransaction`: `entry_point_selector` may be a name or a `0x…`
 selector. **With a node configured** (see [Node](#node-broadcast--fee-estimation)),

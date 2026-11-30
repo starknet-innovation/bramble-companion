@@ -632,6 +632,9 @@ async fn handle(state: &ServerState, token: Option<&str>, req: Request) -> Handl
         "companion_proveStatus" => handle_prove_status(state, &client, &params).await,
         "companion_proofActivity" => handle_proof_activity(state, &client).await,
         "companion_signAndProve" => handle_sign_and_prove(state, &client, &params).await,
+        "companion_sponsorTransaction" => {
+            crate::sponsor::handle_sponsor_transaction(state, &client, &params).await
+        }
         "wallet_strk20Balances" => {
             strk20::balances(state, strk20::Caller::Rpc(&client), &params).await
         }
@@ -682,6 +685,7 @@ async fn handle(state: &ServerState, token: Option<&str>, req: Request) -> Handl
         | "companion_requestGrant"
         | "companion_deployAccount"
         | "companion_signAndProve"
+        | "companion_sponsorTransaction"
         | "wallet_strk20Balances"
         | "wallet_strk20PrepareInvoke"
         | "wallet_strk20InvokeTransaction"
@@ -707,6 +711,23 @@ async fn handle(state: &ServerState, token: Option<&str>, req: Request) -> Handl
 /// prompt (funding spends the user's manager account; the rest change shared
 /// state). The agent is independently scoped to its own accounts, so a grant's
 /// blast radius is limited to accounts the agent controls.
+/// The account at `address` (normalized) if it is in `client`'s scope, else
+/// `Forbidden`.
+pub(crate) async fn scope_account(
+    state: &ServerState,
+    client: &PairedClient,
+    address: &str,
+) -> Result<AccountRef, WalletRpcError> {
+    let session = state.session.lock().await;
+    let reg = session.registry()?;
+    let found = reg
+        .scoped_for(scope_for(client).as_deref())
+        .find(|a| a.address == address)
+        .cloned()
+        .ok_or(WalletRpcError::Forbidden);
+    found
+}
+
 pub(crate) async fn gated_approval(
     state: &ServerState,
     client: &PairedClient,
@@ -985,7 +1006,7 @@ fn parse_resource_bounds(v: &Value) -> Result<ResourceBounds, WalletRpcError> {
     })
 }
 
-fn parse_calls(params: &Value) -> Result<Vec<Call>, WalletRpcError> {
+pub(crate) fn parse_calls(params: &Value) -> Result<Vec<Call>, WalletRpcError> {
     let arr = params
         .get("calls")
         .and_then(|v| v.as_array())
@@ -1109,7 +1130,7 @@ pub(crate) async fn resolve_chain(
 /// `proof_facts.at(8)`) reverts during estimation — and even if it didn't, the
 /// estimate would be for the wrong execution. Such invokes therefore require
 /// explicit `resource_bounds` rather than auto-estimation.
-async fn resolve_exec(
+pub(crate) async fn resolve_exec(
     state: &ServerState,
     chain: ChainId,
     sender: &Felt,
@@ -1169,7 +1190,7 @@ async fn resolve_exec(
     Ok((nonce, bounds))
 }
 
-fn bounds_summary(b: &FeeBounds) -> String {
+pub(crate) fn bounds_summary(b: &FeeBounds) -> String {
     format!(
         "l1 {}×{} / l2 {}×{} / l1_data {}×{}",
         b.l1_gas.max_amount,
@@ -1184,7 +1205,7 @@ fn bounds_summary(b: &FeeBounds) -> String {
 /// Sign the invoke and, if `submit`, broadcast it via the node. Returns the
 /// JSON-RPC result. Caller must have already obtained approval.
 #[allow(clippy::too_many_arguments)]
-async fn sign_and_submit(
+pub(crate) async fn sign_and_submit(
     state: &ServerState,
     chain: ChainId,
     account: &AccountRef,
@@ -1250,7 +1271,7 @@ async fn sign_and_submit(
 }
 
 /// Human-readable one-line summary of a call for the approval prompt.
-fn summarize_calls(calls: &[Call]) -> String {
+pub(crate) fn summarize_calls(calls: &[Call]) -> String {
     calls
         .iter()
         .map(|c| {
