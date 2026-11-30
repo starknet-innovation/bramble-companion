@@ -113,7 +113,7 @@ tauri's `image-png` feature.
 | `finalize_setup(passphrase)` | encrypt staged mnemonic → write vault → unlock |
 | `unlock(passphrase)` / `lock` | open/close the vault |
 | `set_network(network)` | switch the active network (`"mainnet"`/`"testnet"`) — drives deploy/fund/sign + deploy-status; refuses mainnet while it is off |
-| `get_settings` / `set_settings` | read/write RPC URLs, `auto_lock_minutes` and `mainnet_enabled` (`config.json`); `set_settings` rebuilds the node at runtime and applies the mainnet switch (turning it off moves a mainnet default back to Sepolia) |
+| `get_settings` / `set_settings` | read/write RPC URLs (empty = Bramble's wallet gateway, #82), `auto_lock_minutes` and `mainnet_enabled` (`config.json`); `set_settings` rebuilds the node at runtime and applies the mainnet switch (turning it off moves a mainnet default back to Sepolia) |
 | `list_clients` / `grant_permission(days)` / `revoke_permission` | Agents-tab permission control |
 | `list_accounts` | registry accounts (empty while locked) |
 | `add_user_account(label)` | derive next user account, persist (rollback on failure); **logged** to Activity |
@@ -167,10 +167,15 @@ the Starknet RPC endpoints (per network) that power broadcasting + fee
 estimation. They persist to `config.json` and `set_settings` rebuilds the node
 **at runtime via `ServerState::set_node`** — no restart. The URLs are IPC-only
 (they may embed an API key) and never exposed over the wallet's HTTP service.
+Since #82 the URL fields sit under an **Advanced** disclosure and an empty one
+means Bramble's wallet gateway (`wallet.nodes.starknet.org/rpc/{network}/v0_10`):
+`Settings::effective_rpc` resolves it, for the wallet node and, mirrored by
+`sync_prover_rpc`, for proving. Every network therefore always has a node.
 
 Its **Private balances (STRK20)** section edits each network's pool (empty =
 canonical; a set pool shows a warning that every STRK20 call uses it), deposit
-prover URL, Starkscan/AVNU keys, paymaster URL and, on Sepolia only, a test
+prover URL, Starkscan/AVNU keys and paymaster URL (these four under an
+**Advanced** disclosure; empty = the gateway where it serves) and, on Sepolia only, a test
 pool's screener key (password field, write-only, with a warning never to enter
 a real screener's key). **Check pool** runs `strk20_check_pool`.
 

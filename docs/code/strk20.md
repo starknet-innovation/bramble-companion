@@ -67,10 +67,13 @@ STRK20`. The local screener applies to the one-shot deposit methods only;
 6. **Submit** `apply_actions(server_actions, attestation?)`:
    - register and deposits: from the user's account, with the ERC-20 approvals
      and the pool fee, fee estimated with the proof attached;
-   - transfers and withdrawals: the AVNU `sponsored_private` relay, whose fee
-     is a withdraw added to the batch; without an AVNU key,
-     `wallet_strk20PrepareInvoke` returns `{call, proof}` for submission from
-     any account (`wallet_addInvokeTransaction` does it).
+   - transfers and withdrawals: a `sponsored_private` relay, whose fee is a
+     withdraw added to the batch. `paymaster::resolve_relay` picks it (#82): a
+     user-set paymaster URL, else AVNU with the user's key, else Bramble's
+     wallet gateway (`/api/strk20/paymaster`, no key), which relays only the
+     canonical mainnet pool. With none available (Sepolia or another pool
+     without a key or URL), `wallet_strk20PrepareInvoke` returns `{call, proof}`
+     for submission from any account (`wallet_addInvokeTransaction` does it).
 
 **Local screener (testnet only).** A pool's constructor takes its screener
 public key; the pool accepts a deposit only with a `DepositorValidation`
@@ -91,7 +94,7 @@ Sepolia test pool `0x03016a46…6323` uses the public test key `0xCAFEBABE`.
 
 **Fees.** The pool charges a flat fee per `apply_actions` (`get_fee_amount`,
 in STRK: 2.5 STRK on mainnet in October 2026, 0 on Bramble Companion's Sepolia test pool).
-Submissions from the account approve it alongside the deposits; the AVNU relay
+Submissions from the account approve it alongside the deposits; the relay
 passes it on in its fee withdraw. A deposit is checked against the account's
 public balance before the screening prover is called. A submission from an
 account fits its gas bounds to the STRK left after the pool fee and STRK

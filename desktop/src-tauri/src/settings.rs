@@ -1,7 +1,7 @@
 //! App settings persisted to `config.json` (spec §10).
 //!
 //! Currently just the per-network Starknet RPC URLs that power the node client
-//! (broadcast + fee estimation). These are managed only in the desktop app
+//! (broadcast + fee estimation). Empty means Bramble's wallet gateway (#82). These are managed only in the desktop app
 //! (the "control panel"), are IPC-only, and are never exposed over the wallet's
 //! HTTP service — an RPC URL may embed an API key.
 
@@ -44,7 +44,7 @@ impl Default for Settings {
 }
 
 impl Settings {
-    /// The RPC URL for a given network ("" if unset).
+    /// The RPC URL the user set for a network ("" if unset).
     pub fn rpc_for(&self, chain: ChainId) -> &str {
         match chain {
             ChainId::Sepolia => &self.sepolia_rpc,
@@ -52,14 +52,18 @@ impl Settings {
         }
     }
 
-    /// Build a node client for `chain`, or `None` if no URL is configured.
-    pub fn node_for(&self, chain: ChainId) -> Option<Arc<dyn StarknetRpc>> {
-        let url = self.rpc_for(chain).trim();
-        if url.is_empty() {
-            None
-        } else {
-            Some(Arc::new(HttpStarknetRpc::new(url.to_string())))
+    /// The RPC URL in use for a network: the user's, else Bramble's wallet
+    /// gateway (#82). Shared by the wallet node and proving.
+    pub fn effective_rpc(&self, chain: ChainId) -> String {
+        match self.rpc_for(chain).trim() {
+            "" => wallet_rpc::gateway::rpc_url(chain).to_string(),
+            url => url.to_string(),
         }
+    }
+
+    /// Build the node client for `chain` (always: the gateway is the default).
+    pub fn node_for(&self, chain: ChainId) -> Arc<dyn StarknetRpc> {
+        Arc::new(HttpStarknetRpc::new(self.effective_rpc(chain)))
     }
 
     /// Light validation: URLs must be http(s) or empty (empty = disabled).
@@ -98,6 +102,21 @@ pub fn save(path: &Path, settings: &Settings) -> std::io::Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn rpc_defaults_to_the_gateway_and_a_user_url_overrides_it() {
+        let mut s = Settings::default();
+        assert_eq!(
+            s.effective_rpc(ChainId::Sepolia),
+            "https://wallet.nodes.starknet.org/rpc/sepolia/v0_10"
+        );
+        assert_eq!(
+            s.effective_rpc(ChainId::Mainnet),
+            "https://wallet.nodes.starknet.org/rpc/mainnet/v0_10"
+        );
+        s.sepolia_rpc = " https://node.example/rpc ".into();
+        assert_eq!(s.effective_rpc(ChainId::Sepolia), "https://node.example/rpc");
+    }
 
     #[test]
     fn mainnet_is_off_for_a_config_written_before_the_switch() {

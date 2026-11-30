@@ -125,30 +125,36 @@ export function Settings({ onChange }: { onChange: () => void }) {
 
       <h3>Starknet RPC endpoints</h3>
       <p className="muted small">
-        One node per network, shared by the wallet (fee estimation + broadcasting) and the
-        on-device prover (proof preflight). Leave a field empty to keep that network sign-only.
-        The endpoint stays on this device and is never exposed over the wallet's service.
+        By default both networks use Bramble's wallet gateway (<code>wallet.nodes.starknet.org</code>),
+        shared by the wallet (fee estimation and broadcasting) and the on-device prover. The gateway
+        sees which addresses and contracts are queried. To use your own node instead, set it under
+        Advanced.
       </p>
-
-      <label className="field">
-        <span className="muted small">Sepolia RPC URL</span>
-        <input
-          className="input"
-          placeholder="https://…"
-          value={settings.sepolia_rpc}
-          onChange={(e) => setSettings({ ...settings, sepolia_rpc: e.target.value })}
-        />
-      </label>
-
-      <label className="field">
-        <span className="muted small">Mainnet RPC URL</span>
-        <input
-          className="input"
-          placeholder="https://…"
-          value={settings.mainnet_rpc}
-          onChange={(e) => setSettings({ ...settings, mainnet_rpc: e.target.value })}
-        />
-      </label>
+      <details className="advanced">
+        <summary className="muted small">Advanced: your own RPC nodes</summary>
+        <p className="muted small">
+          Empty uses the gateway. A URL here stays on this device and is never exposed over the
+          wallet's service.
+        </p>
+        <label className="field">
+          <span className="muted small">Sepolia RPC URL</span>
+          <input
+            className="input"
+            placeholder="Empty = Bramble's wallet gateway"
+            value={settings.sepolia_rpc}
+            onChange={(e) => setSettings({ ...settings, sepolia_rpc: e.target.value })}
+          />
+        </label>
+        <label className="field">
+          <span className="muted small">Mainnet RPC URL</span>
+          <input
+            className="input"
+            placeholder="Empty = Bramble's wallet gateway"
+            value={settings.mainnet_rpc}
+            onChange={(e) => setSettings({ ...settings, mainnet_rpc: e.target.value })}
+          />
+        </label>
+      </details>
 
       <h3>Mainnet</h3>
       <p className="muted small">
@@ -252,10 +258,11 @@ export function Settings({ onChange }: { onChange: () => void }) {
       <h3>Private balances (STRK20)</h3>
       <p className="muted small">
         Transfers and withdrawals are proved on this device. Deposits must be screened, so they are
-        proved remotely: by your deposit prover if set, else by Starkscan with your API key, else by
-        the bramble gateway (mainnet only for the last two). That prover sees the deposit, viewing
-        key included. Private sends and withdrawals are relayed through AVNU when you set a key;
-        without one, prepare them here and submit from another account. Keys stay on this device.
+        proved remotely, on mainnet by Bramble's wallet gateway by default. That prover sees the
+        deposit, viewing key included. Private sends and withdrawals on the mainnet pool are relayed
+        by the gateway's paymaster, with no API key. On Sepolia, or with another pool, set a relay
+        under Advanced, or prepare them here and submit from another account. Keys stay on this
+        device.
       </p>
       {(["testnet", "mainnet"] as const).map((net) => {
         const c = { ...EMPTY_STRK20, ...prover[net].strk20 };
@@ -278,34 +285,37 @@ export function Settings({ onChange }: { onChange: () => void }) {
               Check pool
             </button>
             <PoolInfoView info={poolInfo[net]} />
-            <input
-              className="input"
-              type="password"
-              autoComplete="off"
-              placeholder="Starkscan API key (prove scope)"
-              value={c.starkscan_api_key}
-              onChange={(e) => strk20Field(net, "starkscan_api_key", e.target.value)}
-            />
-            <input
-              className="input"
-              placeholder="Deposit prover URL (optional, overrides Starkscan/bramble)"
-              value={c.deposit_prover_url}
-              onChange={(e) => strk20Field(net, "deposit_prover_url", e.target.value)}
-            />
-            <input
-              className="input"
-              type="password"
-              autoComplete="off"
-              placeholder="AVNU paymaster API key"
-              value={c.avnu_api_key}
-              onChange={(e) => strk20Field(net, "avnu_api_key", e.target.value)}
-            />
-            <input
-              className="input"
-              placeholder="Paymaster URL (empty = AVNU)"
-              value={c.paymaster_url}
-              onChange={(e) => strk20Field(net, "paymaster_url", e.target.value)}
-            />
+            <details className="advanced">
+              <summary className="muted small">Advanced: deposit provers and relays</summary>
+              <input
+                className="input"
+                type="password"
+                autoComplete="off"
+                placeholder="Starkscan API key (prove scope, mainnet; overrides the gateway)"
+                value={c.starkscan_api_key}
+                onChange={(e) => strk20Field(net, "starkscan_api_key", e.target.value)}
+              />
+              <input
+                className="input"
+                placeholder="Deposit prover URL (overrides Starkscan and the gateway)"
+                value={c.deposit_prover_url}
+                onChange={(e) => strk20Field(net, "deposit_prover_url", e.target.value)}
+              />
+              <input
+                className="input"
+                type="password"
+                autoComplete="off"
+                placeholder="AVNU paymaster API key (relays through AVNU instead of the gateway)"
+                value={c.avnu_api_key}
+                onChange={(e) => strk20Field(net, "avnu_api_key", e.target.value)}
+              />
+              <input
+                className="input"
+                placeholder="Paymaster URL (overrides AVNU and the gateway)"
+                value={c.paymaster_url}
+                onChange={(e) => strk20Field(net, "paymaster_url", e.target.value)}
+              />
+            </details>
             {net === "testnet" && (
               <>
                 <input

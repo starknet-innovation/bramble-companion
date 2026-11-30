@@ -381,6 +381,19 @@ button.small,
   gap: 8px;
 }
 
+details.advanced {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin: 4px 0;
+}
+details.advanced > summary {
+  cursor: pointer;
+}
+details.advanced[open] > :not(summary) {
+  margin-top: 4px;
+}
+
 .list {
   list-style: none;
   margin: 0;

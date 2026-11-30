@@ -89,9 +89,9 @@ export interface Strk20Config {
   starkscan_api_key: string;
   /** A screening `starknet_proveTransaction` endpoint for deposits (overrides the defaults). */
   deposit_prover_url: string;
-  /** AVNU paymaster key: relays private transfers/withdrawals. */
+  /** AVNU paymaster key: relay through AVNU instead of the gateway. */
   avnu_api_key: string;
-  /** Paymaster endpoint override; empty = AVNU's. */
+  /** Paymaster endpoint override; empty = AVNU with a key, else the gateway (mainnet pool). */
   paymaster_url: string;
   /**
    * Testnet only: the screener private key of a pool you deployed yourself.

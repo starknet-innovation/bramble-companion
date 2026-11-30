@@ -100,7 +100,7 @@ export function Privacy({ status }: { status: Status | null }) {
       setPrepared(await api.strk20Prepare(address, actions()));
     });
 
-  const needsPaymaster = /AVNU/.test(err);
+  const needsPaymaster = /paymaster relay/.test(err);
 
   return (
     <div className="panel">
@@ -173,7 +173,7 @@ export function Privacy({ status }: { status: Status | null }) {
             {kind === "shield" &&
               "Moves public STRK from this account into the pool. Deposits are public and screened: by a remote prover, or on Sepolia by a test pool's screener key (see Settings)."}
             {kind === "send" &&
-              "Sends shielded STRK to another registered account. Relayed by AVNU if you set a key; otherwise prepare it and submit from another account."}
+              "Sends shielded STRK to another registered account. Relayed by the gateway's paymaster on the mainnet pool, or by the relay you set under Settings → Advanced; otherwise prepare it and submit from another account."}
             {kind === "unshield" &&
               "Withdraws shielded STRK to a public address (this account by default)."}
           </p>

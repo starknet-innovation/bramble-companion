@@ -23,7 +23,7 @@ use wallet_core::{ChainId, Felt};
 use prover::Strk20Config;
 
 /// Bramble's wallet gateway: a `starknet_proveTransaction` proxy (mainnet).
-pub const BRAMBLE_PROVER_URL: &str = "https://wallet.nodes.starknet.org/api/strk20/prover";
+pub const BRAMBLE_PROVER_URL: &str = crate::gateway::STRK20_PROVER_URL;
 /// Starkscan's API host; the STRK20 relay lives under `/v1/<chain>/prove`.
 pub const STARKSCAN_API: &str = "https://api.starkscan.co";
 

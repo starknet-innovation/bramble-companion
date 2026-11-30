@@ -348,8 +348,8 @@ async fn get_settings(state: State<'_, DesktopState>) -> Result<Settings, String
 /// prover's own fields (backend, remote-prover URL/key).
 async fn sync_prover_rpc(prover: &ProverState, wallet: &Settings) {
     let mut ps = prover.settings.get().await;
-    ps.testnet.rpc_url = wallet.sepolia_rpc.clone();
-    ps.mainnet.rpc_url = wallet.mainnet_rpc.clone();
+    ps.testnet.rpc_url = wallet.effective_rpc(ChainId::Sepolia);
+    ps.mainnet.rpc_url = wallet.effective_rpc(ChainId::Mainnet);
     let _ = prover.settings.update(ps).await;
 }
 
@@ -371,10 +371,10 @@ async fn set_settings(state: State<'_, DesktopState>, settings: Settings) -> Res
     // Register a node for each network (so switchStarknetChain picks the right one).
     state
         .server
-        .set_node(ChainId::Sepolia, settings.node_for(ChainId::Sepolia));
+        .set_node(ChainId::Sepolia, Some(settings.node_for(ChainId::Sepolia)));
     state
         .server
-        .set_node(ChainId::Mainnet, settings.node_for(ChainId::Mainnet));
+        .set_node(ChainId::Mainnet, Some(settings.node_for(ChainId::Mainnet)));
     // Proving shares these RPC nodes — mirror them into the prover's settings.
     sync_prover_rpc(&state.prover, &settings).await;
     Ok(())
@@ -868,8 +868,8 @@ async fn set_prover_settings(
 ) -> Result<(), String> {
     let mut settings = settings;
     let wallet = crate::settings::load(&state.config_path);
-    settings.testnet.rpc_url = wallet.sepolia_rpc;
-    settings.mainnet.rpc_url = wallet.mainnet_rpc;
+    settings.testnet.rpc_url = wallet.effective_rpc(ChainId::Sepolia);
+    settings.mainnet.rpc_url = wallet.effective_rpc(ChainId::Mainnet);
     let current = state.prover.settings.get().await;
     if settings.testnet.strk20.screener_key == SCREENER_KEY_SET {
         settings.testnet.strk20.screener_key = current.testnet.strk20.screener_key;
@@ -1142,17 +1142,14 @@ pub fn run() {
                 .with_clients_path(data_dir.join("clients.json"));
             // Nodes (broadcast + fee estimation) come from saved settings
             // (Settings tab → config.json), one per network. Changeable at runtime
-            // via set_settings — no restart. Sign-only until an RPC URL is set.
+            // via set_settings — no restart. Empty URLs use Bramble's wallet gateway (#82).
             let saved = settings::load(&config_path);
             // Proving shares the wallet's RPC nodes — seed the prover's settings
             // from the wallet config at startup (kept in sync on every save).
             tauri::async_runtime::block_on(sync_prover_rpc(&prover_state, &saved));
-            if let Some(node) = saved.node_for(ChainId::Sepolia) {
-                state = state.with_node(ChainId::Sepolia, node);
-            }
-            if let Some(node) = saved.node_for(ChainId::Mainnet) {
-                state = state.with_node(ChainId::Mainnet, node);
-            }
+            state = state
+                .with_node(ChainId::Sepolia, saved.node_for(ChainId::Sepolia))
+                .with_node(ChainId::Mainnet, saved.node_for(ChainId::Mainnet));
             // Mainnet stays off until the user turns it on in Settings (#79).
             state = state.with_mainnet_enabled(saved.mainnet_enabled);
             // Expose proving over the loopback service (companion_prove*).
