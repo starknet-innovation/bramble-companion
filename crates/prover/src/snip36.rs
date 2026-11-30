@@ -128,7 +128,8 @@ async fn rpc_call(
 /// out-of-gas hint): `l2_gas.max_amount` 100M ≈ 1M Cairo steps. A rule of thumb:
 /// the prover's real bound is per AIR component, so builtin-heavy code hits it
 /// sooner. (The old PROOF1 stack capped every component at exactly 2^20 rows;
-/// the V2 stack bundled since snip36 v1.4.2 has not been re-measured, see #29.)
+/// the V2 stack bundled since snip36 v1.4.2 proved 420 ECDSA verifies, about
+/// 100M L2 gas, without reaching its cap: see #29 and `docs/code/prover.md`.)
 pub const APPROX_MAX_STEPS: u64 = 1_000_000;
 
 /// Strip ANSI colour escapes (color-eyre colours the CLI's final error).

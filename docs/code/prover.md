@@ -175,8 +175,22 @@ exactly 2^20 rows (`CAIRO_TRACE_LOG_SIZE = 20`, blowup 3; issue #29: ~100 ECDSA
 verifies per tx). Sepolia and Mainnet now run 0.14.4 and take V2 proofs
 (snip36 v1.4.1 passed live e2e on both, 2026-11-10), and `starkware-libs/sequencer`
 accepts only V2 from 0.14.5 (#15240). Bramble Companion bundles the V2 stack from snip36
-v1.4.2. Its per-tx limit has not been re-measured yet; re-run the #29 batch
-sweep before quoting a number.
+v1.4.2.
+
+**V2 re-measured, 2026-11-30 (#29).** `crates/wallet-rpc/examples/prove_cap_probe.rs`
+proves, on Sepolia, a virtual invoke of `n` calls to `is_valid_signature` on another
+test account (`n` ECDSA verifications, the #29 workload). Every size proved on an
+M-series Mac, with no twiddles panic:
+
+| n (ECDSA verifies) | 1 | 60 | 100 | 150 | 200 | 300 | 420 |
+|---|---|---|---|---|---|---|---|
+| prove time (s) | 15 | 15 | 15 | 15 | 15 | 20 | 15 |
+| proof (MB) | 0.237 | 0.230 | 0.235 | 0.228 | 0.231 | 0.236 | 0.233 |
+
+Under PROOF1, 100 already failed. 500 verifies need about 115M L2 gas; the
+test accounts hold about 3.5 STRK, which buys about 100M L2 gas at current Sepolia prices,
+so the probe stopped there. The V2 prover's own limit was not reached. Above
+~100M L2 gas, the next limit seen is the fee, not the prover.
 
 ## Native prover bundling
 
