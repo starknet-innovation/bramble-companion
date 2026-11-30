@@ -7,7 +7,7 @@
 //! |---|---|---|
 //! | register | on this machine | from the user's account (registration is public) |
 //! | deposit | remote screening prover ([`remote`]) | from the user's account (deposits are public) |
-//! | transfer / withdraw | on this machine | AVNU private relay ([`paymaster`]), or returned unsubmitted by `wallet_strk20PrepareInvoke` |
+//! | transfer / withdraw | on this machine | private relay ([`paymaster`]: Bramble's gateway on mainnet by default, or AVNU / a custom URL), or returned unsubmitted by `wallet_strk20PrepareInvoke` |
 //!
 //! The account's viewing key `user_sk` decrypts and spends its notes. It is
 //! derived per call inside the unlocked session, used for discovery and the
@@ -1471,9 +1471,11 @@ pub async fn prepare_invoke(
 /// → `{ transaction_hash, notes }` (`notes`: #49; empty for deposits).
 ///
 /// Deposits are public and go from the user's account; they can't share a
-/// batch with private actions. Everything else is relayed by the AVNU
-/// paymaster, paying its fee from the shielded balance; without an AVNU key
-/// the caller is pointed to `wallet_strk20PrepareInvoke`.
+/// batch with private actions. Everything else is relayed by a paymaster
+/// ([`paymaster::resolve_relay`]: the user's, AVNU with the user's key, or
+/// Bramble's wallet gateway for the canonical mainnet pool), paying its fee
+/// from the shielded balance; with none available the caller is pointed to
+/// `wallet_strk20PrepareInvoke`.
 pub async fn invoke_transaction(
     state: &ServerState,
     caller: Caller<'_>,
@@ -1508,19 +1510,17 @@ pub async fn invoke_transaction(
         return Ok(json!({ "transaction_hash": hex(&hash), "notes": notes_json(&prepared.notes) }));
     }
 
-    if ctx.cfg.avnu_api_key.trim().is_empty() {
+    let canonical = pool_for(&prover::Strk20Config::default(), ctx.chain).ok() == Some(ctx.pool);
+    let Some(choice) = paymaster::resolve_relay(&ctx.cfg, ctx.chain, canonical) else {
         return Err(WalletRpcError::Precondition(
-            "private transfers and withdrawals are relayed through the AVNU paymaster, and no AVNU API key is set \
-             (Settings → STRK20). Without one, call wallet_strk20PrepareInvoke and submit the returned call and proof \
-             from another account."
+            "private transfers and withdrawals need a paymaster relay, and none is available here: Bramble's wallet \
+             gateway relays only the canonical mainnet pool, and no AVNU API key or paymaster URL is set (Settings → \
+             Advanced). Without one, call wallet_strk20PrepareInvoke and submit the returned call and proof from \
+             another account."
                 .into(),
         ));
-    }
-    let url = match ctx.cfg.paymaster_url.trim() {
-        "" => paymaster::default_url(ctx.chain).to_string(),
-        u => u.to_string(),
     };
-    let relay = paymaster::Paymaster::new(&url, ctx.cfg.avnu_api_key.trim(), felt(STRK));
+    let relay = paymaster::Paymaster::new(&choice.url, &choice.api_key, felt(STRK));
     let fee = relay
         .quote(&ctx.pool, &ctx.user)
         .await
@@ -1529,14 +1529,14 @@ pub async fn invoke_transaction(
         .withdrawals
         .push((fee.recipient, fee.token, fee.amount));
     let submission = format!(
-        "relayed privately by the AVNU paymaster for a fee of {} (base units of {:#x})",
-        fee.amount, fee.token
+        "relayed privately by {} for a fee of {} (base units of {:#x})",
+        choice.label, fee.amount, fee.token
     );
     let prepared = prepare(state, caller, "wallet_strk20InvokeTransaction", &ctx, &intent, Proving::Local, &submission)
         .await
         .map_err(|e| match e {
             WalletRpcError::InsufficientPrivateBalance(m) => WalletRpcError::InsufficientPrivateBalance(format!(
-                "{m} The amount includes the AVNU relay fee of {} (base units of {:#x}), which covers the pool's fee.",
+                "{m} The amount includes the relay fee of {} (base units of {:#x}), which covers the pool's fee.",
                 fee.amount, fee.token
             )),
             e => e,

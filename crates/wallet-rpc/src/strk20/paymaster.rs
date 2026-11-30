@@ -9,8 +9,10 @@
 //! 2. After proving, `paymaster_executeTransaction` carries the `apply_actions`
 //!    call, the proof and its facts; the relay submits and returns the hash.
 //!
-//! Requests carry the user's AVNU key in `x-paymaster-api-key` (verified
+//! Requests to AVNU carry the user's AVNU key in `x-paymaster-api-key` (verified
 //! against AVNU's mainnet and Sepolia endpoints, which reject a missing key).
+//! Bramble's wallet gateway relays the same two methods for the canonical
+//! mainnet pool with no key (#82); see [`resolve_relay`].
 //! Only the deposit-free `apply_action` route is supported: deposits are public
 //! anyway and Bramble Companion submits them from the user's own account.
 
@@ -27,6 +29,50 @@ pub fn default_url(chain: ChainId) -> &'static str {
         ChainId::Mainnet => AVNU_MAINNET,
         ChainId::Sepolia => AVNU_SEPOLIA,
     }
+}
+
+/// Which relay submits a private batch, with what key, and how to name it in
+/// prompts and errors.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RelayChoice {
+    pub url: String,
+    pub api_key: String,
+    pub label: &'static str,
+}
+
+/// Pick the relay for `chain` (#82). A user-set paymaster URL wins, then a
+/// user's AVNU key (AVNU's endpoint). Otherwise Bramble's wallet gateway
+/// relays, with no key, but only for the canonical **mainnet** pool: its
+/// relay forwards to AVNU's mainnet paymaster for that pool alone. `None`
+/// when no relay is available.
+pub fn resolve_relay(
+    cfg: &prover::Strk20Config,
+    chain: ChainId,
+    canonical_pool: bool,
+) -> Option<RelayChoice> {
+    let key = cfg.avnu_api_key.trim().to_string();
+    match cfg.paymaster_url.trim() {
+        "" => {}
+        url => {
+            return Some(RelayChoice {
+                url: url.to_string(),
+                api_key: key,
+                label: "your paymaster",
+            })
+        }
+    }
+    if !key.is_empty() {
+        return Some(RelayChoice {
+            url: default_url(chain).to_string(),
+            api_key: key,
+            label: "the AVNU paymaster",
+        });
+    }
+    (chain == ChainId::Mainnet && canonical_pool).then(|| RelayChoice {
+        url: crate::gateway::STRK20_PAYMASTER_URL.to_string(),
+        api_key: String::new(),
+        label: "the Bramble gateway's paymaster",
+    })
 }
 
 /// The relay's fee, paid by a withdraw from the private batch.
@@ -184,6 +230,37 @@ pub(crate) fn parse_fee_action(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn cfg(key: &str, url: &str) -> prover::Strk20Config {
+        prover::Strk20Config {
+            avnu_api_key: key.into(),
+            paymaster_url: url.into(),
+            ..Default::default()
+        }
+    }
+
+    #[test]
+    fn gateway_relays_the_canonical_mainnet_pool_by_default() {
+        let r = resolve_relay(&cfg("", ""), ChainId::Mainnet, true).unwrap();
+        assert_eq!(r.url, crate::gateway::STRK20_PAYMASTER_URL);
+        assert!(r.api_key.is_empty());
+        // Not on Sepolia, nor for another pool: the gateway relays one pool.
+        assert_eq!(resolve_relay(&cfg("", ""), ChainId::Sepolia, true), None);
+        assert_eq!(resolve_relay(&cfg("", ""), ChainId::Mainnet, false), None);
+    }
+
+    #[test]
+    fn user_settings_override_the_gateway() {
+        let r = resolve_relay(&cfg("k", ""), ChainId::Mainnet, true).unwrap();
+        assert_eq!((r.url.as_str(), r.api_key.as_str()), (AVNU_MAINNET, "k"));
+        let r = resolve_relay(&cfg("k", ""), ChainId::Sepolia, false).unwrap();
+        assert_eq!(r.url, AVNU_SEPOLIA);
+        let r = resolve_relay(&cfg("", "https://relay.example"), ChainId::Sepolia, false).unwrap();
+        assert_eq!(
+            (r.url.as_str(), r.label),
+            ("https://relay.example", "your paymaster")
+        );
+    }
 
     const STRK: u64 = 0x4718;
 

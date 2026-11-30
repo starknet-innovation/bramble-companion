@@ -93,8 +93,10 @@ pub fn usage_doc(api_version: &str, spec_versions: &[String]) -> Value {
     race-free way to choose a chain. wallet_requestChainId reports the current default. \
     wallet_switchStarknetChain is DEPRECATED for agents — it mutates a single shared default for ALL \
     clients (one agent can switch it out from under another); the human sets the default in the app's \
-    Settings. Broadcasting/fee-estimation need an RPC node configured for the chosen network (in the \
-    app's Settings); without one the wallet is sign-only on that network. MAINNET IS OFF BY DEFAULT: \
+    Settings. Broadcasting and fee estimation use Bramble's wallet gateway as the RPC node by default; \
+    the user can set their own node in the app's Settings. The gateway rate-limits per client: a \
+    persistent HTTP 429 comes back as an error saying so (the wallet already retried with backoff), so wait \
+    about a minute before trying again. MAINNET IS OFF BY DEFAULT: \
     while it is off, every mainnet request (signing, typed data with an SN_MAIN domain, broadcast, \
     fee estimation, funding, deploys, STRK20, switching to SN_MAIN) is refused with -32006. Only the \
     user can turn it on, in the app's Settings; companion_getStatus reports mainnet_enabled.",
@@ -165,9 +167,10 @@ pub fn usage_doc(api_version: &str, spec_versions: &[String]) -> Value {
     A deposit must be screened, so it is proved by a remote screening prover (the user's own, else \
     Starkscan with the user's key, else the bramble gateway; mainnet only for the latter two) — that \
     prover sees the transaction, viewing key included. Register and deposits are public and submitted \
-    from your account. Transfers and withdrawals are relayed privately by the AVNU paymaster if the \
-    user set an AVNU key; otherwise use wallet_strk20PrepareInvoke and submit the result from ANY \
-    other account. Each call is approval-gated and synchronous (expect up to ~1-2 min).",
+    from your account. Transfers and withdrawals are relayed privately by a paymaster: on the canonical \
+    mainnet pool, Bramble's wallet gateway by default (no key needed); on Sepolia or another pool, only if \
+    the user set an AVNU key or paymaster URL. Otherwise use wallet_strk20PrepareInvoke and submit the \
+    result from ANY other account. Each call is approval-gated and synchronous (expect up to ~1-2 min).",
             "steps": [
                 "1. Register once: companion_strk20Register {account_address?} → {transaction_hash}. Opens your channel to yourself too.",
                 "2. Shield: wallet_strk20InvokeTransaction {actions:[{type:\"deposit\", token, amount}]} → {transaction_hash}. Deposits can't share a batch with private actions.",
@@ -280,7 +283,7 @@ pub fn usage_doc(api_version: &str, spec_versions: &[String]) -> Value {
             { "method": "companion_prove", "auth": true, "prompts": false,
               "params": "{ payload, network?: \"mainnet\"|\"testnet\", label? }",
               "returns": "{ job_id, status: \"queued\", next }",
-              "note": "On-device proving companion. Hand it an opaque, ALREADY-SIGNED payload; it proves locally and returns the proof — it never signs and holds no key material. For SNIP-36 the payload is { transaction: <signed invoke-v3>, block_number? }; the proof comes back as { proof (base64 STWO), proof_facts, l2_to_l1_messages }, which you feed into wallet_addInvokeTransaction (proof_facts at sign time, proof on submit). Returns a job id immediately — poll companion_proveStatus. Needs the native prover (bundled) or a configured remote prover + a per-network RPC, set in the desktop Settings; an unconfigured backend fails with a clear error (no mock/fake proof). Proving is local-only: no separate open port, and settings/keys are never exposed here. SIZE: measured on the bundled V2 prover, one tx with 420 ECDSA verifies (~100M L2 gas) proves in ~15 s with a ~0.23 MB proof; the prover's own cap was not reached. resource_bounds.l2_gas must cover the execution, and the account must hold enough STRK for the bounds. If a trace ever exceeds the prover's maximum size, the job fails with 'transaction too large to prove'; split the work across separate txs (calls inside one tx share one trace)." },
+              "note": "On-device proving companion. Hand it an opaque, ALREADY-SIGNED payload; it proves locally and returns the proof — it never signs and holds no key material. For SNIP-36 the payload is { transaction: <signed invoke-v3>, block_number? }; the proof comes back as { proof (base64 STWO), proof_facts, l2_to_l1_messages }, which you feed into wallet_addInvokeTransaction (proof_facts at sign time, proof on submit). Returns a job id immediately — poll companion_proveStatus. Needs the native prover (bundled) or a configured remote prover; the RPC it reads state from is the wallet's (Bramble's wallet gateway unless the user set a node). An unconfigured backend fails with a clear error (no mock/fake proof). Proving is local-only: no separate open port, and settings/keys are never exposed here. SIZE: measured on the bundled V2 prover, one tx with 420 ECDSA verifies (~100M L2 gas) proves in ~15 s with a ~0.23 MB proof; the prover's own cap was not reached. resource_bounds.l2_gas must cover the execution, and the account must hold enough STRK for the bounds. If a trace ever exceeds the prover's maximum size, the job fails with 'transaction too large to prove'; split the work across separate txs (calls inside one tx share one trace)." },
             { "method": "companion_proveStatus", "auth": true, "prompts": false,
               "params": "{ job_id }",
               "returns": "{ job_id, status: queued|proving|succeeded|failed, started_at_ms, label?, result?, error?, error_reason?, finished_at_ms?, result_expires_at_ms?, result_dropped?: \"expired\"|\"wiped_on_lock\" }",
@@ -359,7 +362,7 @@ pub fn usage_doc(api_version: &str, spec_versions: &[String]) -> Value {
               "note": "Plans, signs and proves a batch WITHOUT submitting it: submit `call` from any account with proof_facts + proof (wallet_addInvokeTransaction does it). Actions: {type:\"deposit\",token,amount} | {type:\"transfer\",token,amount,recipient} | {type:\"withdraw\",token,amount,recipient}. simulate:true returns empty proof fields. notes locates each transfer note (see strk20_privacy.note_disclosure); it holds only if this call lands before any other batch from the account to the same recipient and token. Errors: 118 not registered, 119 insufficient private balance, 120 the batch would link you (opens >1 channel)." },
             { "method": "wallet_strk20InvokeTransaction", "auth": true, "prompts": true,
               "params": "{ actions: [STRK20_ACTION…], account_address?, chainId? }", "returns": "{ transaction_hash, notes: [{ recipient, token, amount, index, note_id, salt }] }",
-              "note": "Prepares AND submits. Deposit-only batches go from your account (approve + apply_actions, with the screening attestation). Private batches go through the AVNU private relay, whose fee is withdrawn from your shielded balance; without an AVNU key → -32006 pointing to wallet_strk20PrepareInvoke. Same errors as PrepareInvoke." },
+              "note": "Prepares AND submits. Deposit-only batches go from your account (approve + apply_actions, with the screening attestation). Private batches go through a private relay (the gateway's on the canonical mainnet pool by default, else AVNU or a paymaster URL the user set), whose fee is withdrawn from your shielded balance; with no relay available → -32006 pointing to wallet_strk20PrepareInvoke. Same errors as PrepareInvoke." },
             { "method": "wallet_switchStarknetChain", "auth": true, "prompts": true, "deprecated": true,
               "params": "{ chainId (felt: SN_SEPOLIA / SN_MAIN encoded) }", "returns": "true",
               "note": "DEPRECATED for agents. Switches the wallet's shared DEFAULT network for ALL clients (one agent can switch it out from under another). Prefer a per-request chainId on the operational methods. Kept for EIP-1193 compatibility + as the omitted-chainId fallback (the human sets the default in Settings). Unknown chain → error 117." },

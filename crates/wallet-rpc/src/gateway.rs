@@ -10,8 +10,24 @@
 use std::future::Future;
 use std::time::Duration;
 
+use wallet_core::ChainId;
+
 /// The gateway's origin.
 pub const GATEWAY_ORIGIN: &str = "https://wallet.nodes.starknet.org";
+/// STRK20 private relay: AVNU's two `sponsored_private` methods for the
+/// canonical mainnet pool, no API key.
+pub const STRK20_PAYMASTER_URL: &str = "https://wallet.nodes.starknet.org/api/strk20/paymaster";
+/// STRK20 deposit prover (`starknet_proveTransaction`, mainnet).
+pub const STRK20_PROVER_URL: &str = "https://wallet.nodes.starknet.org/api/strk20/prover";
+
+/// The gateway's Starknet JSON-RPC endpoint for `chain` (spec v0.10): the
+/// default node when the user has not set one.
+pub fn rpc_url(chain: ChainId) -> &'static str {
+    match chain {
+        ChainId::Mainnet => "https://wallet.nodes.starknet.org/rpc/mainnet/v0_10",
+        ChainId::Sepolia => "https://wallet.nodes.starknet.org/rpc/sepolia/v0_10",
+    }
+}
 
 /// Resends after a 429, at most this many times.
 const MAX_RETRIES: u32 = 3;
