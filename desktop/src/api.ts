@@ -53,6 +53,10 @@ export interface Settings {
   auto_lock_minutes: number;
   /** Allow mainnet operations. Off by default (#79). */
   mainnet_enabled: boolean;
+  /** Send usage metrics headers to Bramble's wallet gateway only. Off by default (#82). */
+  telemetry_enabled: boolean;
+  /** Set by the app the first time telemetry is turned on; ignored on save. */
+  installation_id?: string;
 }
 
 export interface ClientInfo {

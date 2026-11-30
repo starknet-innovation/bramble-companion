@@ -30,6 +30,15 @@ pub struct Settings {
     /// unaudited, so a mainnet RPC URL alone no longer enables mainnet.
     #[serde(default)]
     pub mainnet_enabled: bool,
+    /// Send the gateway's analytics headers to Bramble's wallet gateway only
+    /// (#82). Off by default; the user opts in.
+    #[serde(default)]
+    pub telemetry_enabled: bool,
+    /// Random UUIDv4 sent as the installation ID while telemetry is on.
+    /// Created the first time the user opts in and kept across upgrades and
+    /// later opt-outs. Non-secret; the UI can't set it.
+    #[serde(default)]
+    pub installation_id: String,
 }
 
 impl Default for Settings {
@@ -39,6 +48,8 @@ impl Default for Settings {
             mainnet_rpc: String::new(),
             auto_lock_minutes: default_auto_lock_minutes(),
             mainnet_enabled: false,
+            telemetry_enabled: false,
+            installation_id: String::new(),
         }
     }
 }
@@ -66,9 +77,28 @@ impl Settings {
         Arc::new(HttpStarknetRpc::new(self.effective_rpc(chain)))
     }
 
-    /// Light validation: URLs must be http(s) or empty (empty = disabled).
+    /// The telemetry the gateway client should send: `Some` only while the
+    /// user has opted in and an installation ID exists.
+    pub fn telemetry(&self) -> Option<wallet_rpc::gateway::Telemetry> {
+        (self.telemetry_enabled && wallet_rpc::gateway::is_uuid_v4(&self.installation_id)).then(
+            || wallet_rpc::gateway::Telemetry {
+                installation_id: self.installation_id.clone(),
+                app_version: env!("CARGO_PKG_VERSION").to_string(),
+                release_channel: if cfg!(debug_assertions) {
+                    "development"
+                } else {
+                    "production"
+                },
+            },
+        )
+    }
+
+    /// Light validation: URLs must be http(s) or empty (empty = the gateway).
     pub fn validate(&self) -> Result<(), String> {
-        for (name, url) in [("sepolia_rpc", &self.sepolia_rpc), ("mainnet_rpc", &self.mainnet_rpc)] {
+        for (name, url) in [
+            ("sepolia_rpc", &self.sepolia_rpc),
+            ("mainnet_rpc", &self.mainnet_rpc),
+        ] {
             let u = url.trim();
             if !(u.is_empty() || u.starts_with("http://") || u.starts_with("https://")) {
                 return Err(format!("{name} must be an http(s) URL or empty"));
@@ -88,8 +118,8 @@ pub fn load(path: &Path) -> Settings {
 
 /// Persist settings to `config.json` (pretty JSON, `0600` on unix).
 pub fn save(path: &Path, settings: &Settings) -> std::io::Result<()> {
-    let json = serde_json::to_string_pretty(settings)
-        .map_err(|e| std::io::Error::other(e.to_string()))?;
+    let json =
+        serde_json::to_string_pretty(settings).map_err(|e| std::io::Error::other(e.to_string()))?;
     std::fs::write(path, json.as_bytes())?;
     #[cfg(unix)]
     {
@@ -104,6 +134,18 @@ mod tests {
     use super::*;
 
     #[test]
+    fn telemetry_is_off_by_default_and_needs_an_installation_id() {
+        let mut s: Settings = serde_json::from_str("{}").unwrap();
+        assert!(!s.telemetry_enabled && s.telemetry().is_none());
+        s.telemetry_enabled = true;
+        assert!(s.telemetry().is_none(), "no installation id yet");
+        s.installation_id = wallet_rpc::gateway::new_installation_id().unwrap();
+        let t = s.telemetry().unwrap();
+        assert_eq!(t.installation_id, s.installation_id);
+        assert_eq!(t.app_version, env!("CARGO_PKG_VERSION"));
+    }
+
+    #[test]
     fn rpc_defaults_to_the_gateway_and_a_user_url_overrides_it() {
         let mut s = Settings::default();
         assert_eq!(
@@ -115,7 +157,10 @@ mod tests {
             "https://wallet.nodes.starknet.org/rpc/mainnet/v0_10"
         );
         s.sepolia_rpc = " https://node.example/rpc ".into();
-        assert_eq!(s.effective_rpc(ChainId::Sepolia), "https://node.example/rpc");
+        assert_eq!(
+            s.effective_rpc(ChainId::Sepolia),
+            "https://node.example/rpc"
+        );
     }
 
     #[test]

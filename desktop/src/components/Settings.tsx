@@ -38,6 +38,7 @@ export function Settings({ onChange }: { onChange: () => void }) {
     mainnet_rpc: "",
     auto_lock_minutes: 15,
     mainnet_enabled: false,
+    telemetry_enabled: false,
   });
   const [saved, setSaved] = useState(false);
   const [err, setErr] = useState("");
@@ -155,6 +156,21 @@ export function Settings({ onChange }: { onChange: () => void }) {
           />
         </label>
       </details>
+
+      <label className="field checkbox">
+        <input
+          type="checkbox"
+          checked={settings.telemetry_enabled}
+          onChange={(e) => setSettings({ ...settings, telemetry_enabled: e.target.checked })}
+        />
+        <span>Share usage metrics with Bramble's wallet gateway</span>
+      </label>
+      <p className="muted small">
+        Off by default. When on, requests to the gateway (and only the gateway) carry a random
+        installation ID, the app version, the platform and the release channel, so the gateway can
+        count Companion usage. Never an address, key or transaction. They don't change what the
+        gateway allows.
+      </p>
 
       <h3>Mainnet</h3>
       <p className="muted small">

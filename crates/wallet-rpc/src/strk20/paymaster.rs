@@ -116,7 +116,8 @@ impl Paymaster {
         // A 429 was refused before reaching the relay, so resending it (even
         // an execute) never submits twice.
         let resp = crate::gateway::send_with_backoff(|| {
-            let req = self.http.post(&self.url).json(&body);
+            let req =
+                crate::gateway::with_telemetry(self.http.post(&self.url), &self.url).json(&body);
             if self.api_key.is_empty() {
                 req.send()
             } else {

@@ -82,7 +82,11 @@ fn refresh_tray(app: &AppHandle, pending: usize) {
         }
         // Dock-tile badge: visible on the Dock icon regardless of notification perms.
         if let Some(w) = handle.get_webview_window("main") {
-            let _ = w.set_badge_count(if pending > 0 { Some(pending as i64) } else { None });
+            let _ = w.set_badge_count(if pending > 0 {
+                Some(pending as i64)
+            } else {
+                None
+            });
         } else {
             eprintln!("[desktop] refresh_tray: main window not found");
         }
@@ -92,16 +96,16 @@ fn refresh_tray(app: &AppHandle, pending: usize) {
     }
 }
 
-use wallet_core::{generate_mnemonic, validate_mnemonic, AccountRef, ChainId, Registry};
-use wallet_rpc::{
-    bind_loopback, ChannelApprover, Decision, LogEntry, PendingApproval, RequestLog, ServerState,
-    VaultStore, WalletSession,
-};
 use prover::{
     build_prover_state, Activity, ProofRecord, ProofSummary, ProverConfig, ProverState,
     Settings as ProverSettings, StorageStats,
 };
 use tauri_plugin_notification::NotificationExt;
+use wallet_core::{generate_mnemonic, validate_mnemonic, AccountRef, ChainId, Registry};
+use wallet_rpc::{
+    bind_loopback, ChannelApprover, Decision, LogEntry, PendingApproval, RequestLog, ServerState,
+    VaultStore, WalletSession,
+};
 
 /// Tauri-managed app state. The wallet session, clients, log and approver all
 /// live inside the shared `ServerState` (which the loopback service also uses);
@@ -220,8 +224,12 @@ async fn finalize_setup(state: State<'_, DesktopState>, passphrase: String) -> R
         g.take()
             .ok_or("no mnemonic staged; generate or import first")?
     };
-    let session =
-        WalletSession::new_unlocked(state.chain, mnemonic.to_string(), passphrase, Registry::default());
+    let session = WalletSession::new_unlocked(
+        state.chain,
+        mnemonic.to_string(),
+        passphrase,
+        Registry::default(),
+    );
     let vault = session.reseal().map_err(|e| e.to_string())?;
     state.vault_store.save(&vault).map_err(|e| e.to_string())?;
     *state.server.session.lock().await = session;
@@ -232,9 +240,16 @@ async fn finalize_setup(state: State<'_, DesktopState>, passphrase: String) -> R
 #[tauri::command]
 async fn unlock(state: State<'_, DesktopState>, passphrase: String) -> Result<(), String> {
     let passphrase = Zeroizing::new(passphrase);
-    let blocked = state.passphrase_backoff.lock().unwrap().check(std::time::Instant::now());
+    let blocked = state
+        .passphrase_backoff
+        .lock()
+        .unwrap()
+        .check(std::time::Instant::now());
     if let Err(wait) = blocked {
-        return Err(format!("too many wrong passphrases — try again in {}s", wait.as_secs().max(1)));
+        return Err(format!(
+            "too many wrong passphrases — try again in {}s",
+            wait.as_secs().max(1)
+        ));
     }
     let vault = state
         .vault_store
@@ -252,7 +267,11 @@ async fn unlock(state: State<'_, DesktopState>, passphrase: String) -> Result<()
     match &opened {
         Ok(()) => state.passphrase_backoff.lock().unwrap().record_success(),
         Err(wallet_core::CoreError::UnsupportedVaultVersion(_)) => {}
-        Err(_) => state.passphrase_backoff.lock().unwrap().record_failure(std::time::Instant::now()),
+        Err(_) => state
+            .passphrase_backoff
+            .lock()
+            .unwrap()
+            .record_failure(std::time::Instant::now()),
     }
     opened.map_err(|e| match e {
         wallet_core::CoreError::UnsupportedVaultVersion(found) => format!(
@@ -294,7 +313,9 @@ async fn archive_unsupported_vault(state: State<'_, DesktopState>) -> Result<Str
     let stamp = wallet_rpc::now_unix_ms();
     let backup = path.with_file_name(format!(
         "{}.v{}.{}.bak",
-        path.file_name().and_then(|n| n.to_str()).unwrap_or("vault.bin"),
+        path.file_name()
+            .and_then(|n| n.to_str())
+            .unwrap_or("vault.bin"),
         vault.version,
         stamp
     ));
@@ -330,7 +351,10 @@ async fn set_network(state: State<'_, DesktopState>, network: String) -> Result<
         "testnet" | "sepolia" | "sn_sepolia" => ChainId::Sepolia,
         other => return Err(format!("unknown network '{other}'")),
     };
-    state.server.check_chain_allowed(chain).map_err(|e| e.message())?;
+    state
+        .server
+        .check_chain_allowed(chain)
+        .map_err(|e| e.message())?;
     state.server.session.lock().await.set_chain(chain);
     Ok(())
 }
@@ -358,7 +382,15 @@ async fn sync_prover_rpc(prover: &ProverState, wallet: &Settings) {
 #[tauri::command]
 async fn set_settings(state: State<'_, DesktopState>, settings: Settings) -> Result<(), String> {
     settings.validate()?;
+    // The installation ID is never taken from the UI: keep the stored one, and
+    // create it the first time the user opts in to telemetry.
+    let mut settings = settings;
+    settings.installation_id = settings::load(&state.config_path).installation_id;
+    if settings.telemetry_enabled && !wallet_rpc::gateway::is_uuid_v4(&settings.installation_id) {
+        settings.installation_id = wallet_rpc::gateway::new_installation_id()?;
+    }
     settings::save(&state.config_path, &settings).map_err(|e| e.to_string())?;
+    wallet_rpc::gateway::set_telemetry(settings.telemetry());
     // Mainnet on/off (#79). Turning it off moves a mainnet default back to
     // Sepolia, so the desktop's own actions (which use the default) follow too.
     state.server.set_mainnet_enabled(settings.mainnet_enabled);
@@ -384,7 +416,10 @@ async fn set_settings(state: State<'_, DesktopState>, settings: Settings) -> Res
 #[tauri::command]
 async fn list_accounts(state: State<'_, DesktopState>) -> Result<Vec<AccountRef>, String> {
     let session = state.server.session.lock().await;
-    Ok(session.registry().map(|r| r.accounts.clone()).unwrap_or_default())
+    Ok(session
+        .registry()
+        .map(|r| r.accounts.clone())
+        .unwrap_or_default())
 }
 
 /// Record a user-initiated (desktop UI) action in the shared request log, so
@@ -435,7 +470,15 @@ async fn strk20_run(
             Ok(v)
         }
         Err(e) => {
-            log_ui_action(state, ui_method, &network, &format!("error {}", e.code()), Some(e.code()), None).await;
+            log_ui_action(
+                state,
+                ui_method,
+                &network,
+                &format!("error {}", e.code()),
+                Some(e.code()),
+                None,
+            )
+            .await;
             Err(format!("{} ({})", e.message(), e.code()))
         }
     }
@@ -457,9 +500,14 @@ async fn strk20_balances(
 
 /// Register `address` with the pool ("activate private balance").
 #[tauri::command]
-async fn strk20_register(state: State<'_, DesktopState>, address: String) -> Result<serde_json::Value, String> {
+async fn strk20_register(
+    state: State<'_, DesktopState>,
+    address: String,
+) -> Result<serde_json::Value, String> {
     let params = serde_json::json!({ "account_address": address });
-    let r = wallet_rpc::strk20::register(&state.server, wallet_rpc::strk20::Caller::Desktop, &params).await;
+    let r =
+        wallet_rpc::strk20::register(&state.server, wallet_rpc::strk20::Caller::Desktop, &params)
+            .await;
     strk20_run(&state, "ui_strk20Register", r).await
 }
 
@@ -471,7 +519,12 @@ async fn strk20_invoke(
     actions: serde_json::Value,
 ) -> Result<serde_json::Value, String> {
     let params = serde_json::json!({ "account_address": address, "actions": actions });
-    let r = wallet_rpc::strk20::invoke_transaction(&state.server, wallet_rpc::strk20::Caller::Desktop, &params).await;
+    let r = wallet_rpc::strk20::invoke_transaction(
+        &state.server,
+        wallet_rpc::strk20::Caller::Desktop,
+        &params,
+    )
+    .await;
     strk20_run(&state, "ui_strk20Invoke", r).await
 }
 
@@ -483,7 +536,12 @@ async fn strk20_prepare(
     actions: serde_json::Value,
 ) -> Result<serde_json::Value, String> {
     let params = serde_json::json!({ "account_address": address, "actions": actions });
-    let r = wallet_rpc::strk20::prepare_invoke(&state.server, wallet_rpc::strk20::Caller::Desktop, &params).await;
+    let r = wallet_rpc::strk20::prepare_invoke(
+        &state.server,
+        wallet_rpc::strk20::Caller::Desktop,
+        &params,
+    )
+    .await;
     strk20_run(&state, "ui_strk20Prepare", r).await
 }
 
@@ -491,7 +549,10 @@ async fn strk20_prepare(
 /// `None` when no node is configured. Works for counterfactual (undeployed)
 /// accounts — they can hold tokens before deployment.
 #[tauri::command]
-async fn balance(state: State<'_, DesktopState>, address: String) -> Result<Option<String>, String> {
+async fn balance(
+    state: State<'_, DesktopState>,
+    address: String,
+) -> Result<Option<String>, String> {
     let chain = state.server.session.lock().await.chain();
     let node = match state.server.node_for(chain) {
         Some(n) => n,
@@ -519,7 +580,15 @@ async fn add_user_account(
         Ok(a) => a,
         Err(e) => {
             let msg = e.to_string();
-            log_ui_action(&state, "ui_addUserAccount", &network, &format!("error: {msg}"), Some(163), None).await;
+            log_ui_action(
+                &state,
+                "ui_addUserAccount",
+                &network,
+                &format!("error: {msg}"),
+                Some(163),
+                None,
+            )
+            .await;
             return Err(msg);
         }
     };
@@ -529,7 +598,15 @@ async fn add_user_account(
     };
     if let Err(e) = save {
         session.rollback_account(&account.address);
-        log_ui_action(&state, "ui_addUserAccount", &network, &format!("error: {e}"), Some(163), None).await;
+        log_ui_action(
+            &state,
+            "ui_addUserAccount",
+            &network,
+            &format!("error: {e}"),
+            Some(163),
+            None,
+        )
+        .await;
         return Err(e);
     }
     log_ui_action(
@@ -538,7 +615,10 @@ async fn add_user_account(
         &network,
         "ok",
         None,
-        Some(format!("{{\"address\":\"{}\",\"label\":\"{}\"}}", account.address, account.label)),
+        Some(format!(
+            "{{\"address\":\"{}\",\"label\":\"{}\"}}",
+            account.address, account.label
+        )),
     )
     .await;
     Ok(account)
@@ -598,7 +678,15 @@ async fn deploy_account(
     macro_rules! fail {
         ($code:expr, $msg:expr) => {{
             let msg: String = $msg;
-            log_ui_action(&state, "ui_deployAccount", &network, &format!("error: {msg}"), Some($code), None).await;
+            log_ui_action(
+                &state,
+                "ui_deployAccount",
+                &network,
+                &format!("error: {msg}"),
+                Some($code),
+                None,
+            )
+            .await;
             return Err(msg);
         }};
     }
@@ -607,13 +695,21 @@ async fn deploy_account(
     // reuses nonce 0 and the node rejects it with a confusing "invalid nonce"
     // (the account's nonce is already 1) — surface a clear message instead.
     match node.is_deployed(&addr_felt).await {
-        Ok(true) => fail!(-32006, format!("account {} is already deployed on {network}", account.address)),
+        Ok(true) => fail!(
+            -32006,
+            format!(
+                "account {} is already deployed on {network}",
+                account.address
+            )
+        ),
         Ok(false) => {}
         Err(e) => fail!(-32004, e.to_string()),
     }
 
     // Estimate the deploy fee from the deployment data.
-    let d = session.deployment_data_for(&account).map_err(|e| e.to_string())?;
+    let d = session
+        .deployment_data_for(&account)
+        .map_err(|e| e.to_string())?;
     let bounds = match node
         .estimate_deploy_account(&d.address, &d.class_hash, &d.constructor_calldata, &d.salt)
         .await
@@ -622,7 +718,8 @@ async fn deploy_account(
         Err(e) => fail!(-32004, e.to_string()),
     };
     // Fit the bounds to the account's STRK balance (#61): it pays its own deploy.
-    let bounds = match wallet_rpc::fit_bounds_to_balance(node.as_ref(), &d.address, bounds, 0).await {
+    let bounds = match wallet_rpc::fit_bounds_to_balance(node.as_ref(), &d.address, bounds, 0).await
+    {
         Ok(b) => b,
         Err(e) => fail!(e.code(), e.message()),
     };
@@ -663,7 +760,10 @@ async fn deploy_account(
         &network,
         "ok",
         None,
-        Some(format!("{{\"transaction_hash\":\"{tx}\",\"address\":\"{}\"}}", account.address)),
+        Some(format!(
+            "{{\"transaction_hash\":\"{tx}\",\"address\":\"{}\"}}",
+            account.address
+        )),
     )
     .await;
     Ok(serde_json::json!({ "transaction_hash": tx }))
@@ -693,10 +793,25 @@ async fn reveal_seed(state: State<'_, DesktopState>, passphrase: String) -> Resu
     let network = chain_name(state.server.session.lock().await.chain()).to_string();
 
     // Read into a local so the std guard is dropped before any `.await`.
-    let blocked = state.passphrase_backoff.lock().unwrap().check(std::time::Instant::now());
+    let blocked = state
+        .passphrase_backoff
+        .lock()
+        .unwrap()
+        .check(std::time::Instant::now());
     if let Err(wait) = blocked {
-        let msg = format!("too many wrong passphrases — try again in {}s", wait.as_secs().max(1));
-        log_ui_action(&state, "ui_revealSeed", &network, &format!("error: {msg}"), Some(114), None).await;
+        let msg = format!(
+            "too many wrong passphrases — try again in {}s",
+            wait.as_secs().max(1)
+        );
+        log_ui_action(
+            &state,
+            "ui_revealSeed",
+            &network,
+            &format!("error: {msg}"),
+            Some(114),
+            None,
+        )
+        .await;
         return Err(msg);
     }
 
@@ -704,12 +819,28 @@ async fn reveal_seed(state: State<'_, DesktopState>, passphrase: String) -> Resu
         Ok(Some(v)) => v,
         Ok(None) => {
             let msg = "no vault on disk".to_string();
-            log_ui_action(&state, "ui_revealSeed", &network, &format!("error: {msg}"), Some(163), None).await;
+            log_ui_action(
+                &state,
+                "ui_revealSeed",
+                &network,
+                &format!("error: {msg}"),
+                Some(163),
+                None,
+            )
+            .await;
             return Err(msg);
         }
         Err(e) => {
             let msg = e.to_string();
-            log_ui_action(&state, "ui_revealSeed", &network, &format!("error: {msg}"), Some(163), None).await;
+            log_ui_action(
+                &state,
+                "ui_revealSeed",
+                &network,
+                &format!("error: {msg}"),
+                Some(163),
+                None,
+            )
+            .await;
             return Err(msg);
         }
     };
@@ -732,12 +863,32 @@ async fn reveal_seed(state: State<'_, DesktopState>, passphrase: String) -> Resu
             Ok(phrase.to_string())
         }
         Err(e) => {
-            let code = if matches!(e, wallet_rpc::WalletRpcError::Locked) { -32001 } else { 114 };
+            let code = if matches!(e, wallet_rpc::WalletRpcError::Locked) {
+                -32001
+            } else {
+                114
+            };
             if code == 114 {
-                state.passphrase_backoff.lock().unwrap().record_failure(std::time::Instant::now());
+                state
+                    .passphrase_backoff
+                    .lock()
+                    .unwrap()
+                    .record_failure(std::time::Instant::now());
             }
-            let msg = if code == -32001 { "unlock the wallet first".to_string() } else { e.to_string() };
-            log_ui_action(&state, "ui_revealSeed", &network, &format!("error: {msg}"), Some(code), None).await;
+            let msg = if code == -32001 {
+                "unlock the wallet first".to_string()
+            } else {
+                e.to_string()
+            };
+            log_ui_action(
+                &state,
+                "ui_revealSeed",
+                &network,
+                &format!("error: {msg}"),
+                Some(code),
+                None,
+            )
+            .await;
             Err(msg)
         }
     }
@@ -745,7 +896,9 @@ async fn reveal_seed(state: State<'_, DesktopState>, passphrase: String) -> Resu
 
 /// Paired clients with their grant status (for the Agents control panel).
 #[tauri::command]
-async fn list_clients(state: State<'_, DesktopState>) -> Result<Vec<wallet_rpc::ClientInfo>, String> {
+async fn list_clients(
+    state: State<'_, DesktopState>,
+) -> Result<Vec<wallet_rpc::ClientInfo>, String> {
     Ok(state.server.clients.lock().await.list())
 }
 
@@ -769,7 +922,10 @@ async fn grant_permission(
 
 /// Revoke a client's auto-approval grant immediately.
 #[tauri::command]
-async fn revoke_permission(state: State<'_, DesktopState>, client_id: String) -> Result<(), String> {
+async fn revoke_permission(
+    state: State<'_, DesktopState>,
+    client_id: String,
+) -> Result<(), String> {
     if state.server.clients.lock().await.revoke_grant(&client_id) {
         Ok(())
     } else {
@@ -880,7 +1036,12 @@ async fn set_prover_settings(
     // Pool and URLs well-formed; a local screener key only on testnet (#57).
     wallet_rpc::strk20::screener::validate(&settings.testnet.strk20, ChainId::Sepolia)?;
     wallet_rpc::strk20::screener::validate(&settings.mainnet.strk20, ChainId::Mainnet)?;
-    state.prover.settings.update(settings).await.map_err(|e| e.to_string())
+    state
+        .prover
+        .settings
+        .update(settings)
+        .await
+        .map_err(|e| e.to_string())
 }
 
 /// Settings → STRK20 "Check pool": read `pool` on `network`'s node (class hash
@@ -894,22 +1055,49 @@ async fn strk20_check_pool(
     pool: String,
     screener_key: Option<String>,
 ) -> Result<serde_json::Value, String> {
-    let chain = if network == "mainnet" { ChainId::Mainnet } else { ChainId::Sepolia };
-    let node = state.server.node_for(chain).ok_or("set this network's RPC URL first")?;
+    let chain = if network == "mainnet" {
+        ChainId::Mainnet
+    } else {
+        ChainId::Sepolia
+    };
+    let node = state
+        .server
+        .node_for(chain)
+        .ok_or("set this network's RPC URL first")?;
     let pool = match pool.trim() {
         "" => wallet_rpc::strk20::pool_for(&Default::default(), chain).map_err(|e| e.message())?,
-        p => wallet_core::Felt::from_hex(p).map_err(|_| format!("{p} is not a hex felt address"))?,
+        p => {
+            wallet_core::Felt::from_hex(p).map_err(|_| format!("{p} is not a hex felt address"))?
+        }
     };
     let key = match screener_key.as_deref().map(str::trim) {
         None | Some("") => None,
-        Some(_) if chain == ChainId::Mainnet => return Err("a local screener key is testnet-only".into()),
+        Some(_) if chain == ChainId::Mainnet => {
+            return Err("a local screener key is testnet-only".into())
+        }
         Some(SCREENER_KEY_SET) => {
-            let stored = state.prover.settings.get().await.testnet.strk20.screener_key;
-            wallet_rpc::strk20::screener::local_key(&prover::Strk20Config { screener_key: stored, ..Default::default() }, chain)
-                .map_err(|e| e.message())?
+            let stored = state
+                .prover
+                .settings
+                .get()
+                .await
+                .testnet
+                .strk20
+                .screener_key;
+            wallet_rpc::strk20::screener::local_key(
+                &prover::Strk20Config {
+                    screener_key: stored,
+                    ..Default::default()
+                },
+                chain,
+            )
+            .map_err(|e| e.message())?
         }
         Some(k) => wallet_rpc::strk20::screener::local_key(
-            &prover::Strk20Config { screener_key: k.to_string(), ..Default::default() },
+            &prover::Strk20Config {
+                screener_key: k.to_string(),
+                ..Default::default()
+            },
             chain,
         )
         .map_err(|e| e.message())?,
@@ -1150,6 +1338,8 @@ pub fn run() {
             state = state
                 .with_node(ChainId::Sepolia, saved.node_for(ChainId::Sepolia))
                 .with_node(ChainId::Mainnet, saved.node_for(ChainId::Mainnet));
+            // Gateway analytics headers, only if the user opted in (#82).
+            wallet_rpc::gateway::set_telemetry(saved.telemetry());
             // Mainnet stays off until the user turns it on in Settings (#79).
             state = state.with_mainnet_enabled(saved.mainnet_enabled);
             // Expose proving over the loopback service (companion_prove*).

@@ -156,9 +156,13 @@ async fn prove_json_rpc(
         "params": { "block_id": { "block_number": block_number }, "transaction": transaction },
     });
     let client = http();
-    let resp = crate::gateway::send_with_backoff(|| client.post(url).json(&body).send())
-        .await
-        .map_err(|e| RemoteError::Unavailable(e.to_string()))?;
+    let resp = crate::gateway::send_with_backoff(|| {
+        crate::gateway::with_telemetry(client.post(url), url)
+            .json(&body)
+            .send()
+    })
+    .await
+    .map_err(|e| RemoteError::Unavailable(e.to_string()))?;
     let status = resp.status();
     if status == reqwest::StatusCode::TOO_MANY_REQUESTS {
         return Err(RemoteError::Unavailable(
