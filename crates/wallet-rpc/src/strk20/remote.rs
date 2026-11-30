@@ -155,16 +155,17 @@ async fn prove_json_rpc(
         "jsonrpc": "2.0", "id": 1, "method": "starknet_proveTransaction",
         "params": { "block_id": { "block_number": block_number }, "transaction": transaction },
     });
-    let resp = http()
-        .post(url)
-        .json(&body)
-        .send()
+    let client = http();
+    let resp = crate::gateway::send_with_backoff(|| client.post(url).json(&body).send())
         .await
         .map_err(|e| RemoteError::Unavailable(e.to_string()))?;
     let status = resp.status();
-    if status == reqwest::StatusCode::SERVICE_UNAVAILABLE
-        || status == reqwest::StatusCode::TOO_MANY_REQUESTS
-    {
+    if status == reqwest::StatusCode::TOO_MANY_REQUESTS {
+        return Err(RemoteError::Unavailable(
+            crate::gateway::RATE_LIMITED.into(),
+        ));
+    }
+    if status == reqwest::StatusCode::SERVICE_UNAVAILABLE {
         return Err(RemoteError::Unavailable(format!("HTTP {status}")));
     }
     let v: Value = resp

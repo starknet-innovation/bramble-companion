@@ -67,14 +67,24 @@ impl Paymaster {
 
     async fn rpc(&self, method: &str, params: Value) -> Result<Value, String> {
         let body = json!({ "jsonrpc": "2.0", "id": 1, "method": method, "params": params });
-        let resp = self
-            .http
-            .post(&self.url)
-            .header("x-paymaster-api-key", &self.api_key)
-            .json(&body)
-            .send()
-            .await
-            .map_err(|e| format!("paymaster unreachable: {e}"))?;
+        // A 429 was refused before reaching the relay, so resending it (even
+        // an execute) never submits twice.
+        let resp = crate::gateway::send_with_backoff(|| {
+            let req = self.http.post(&self.url).json(&body);
+            if self.api_key.is_empty() {
+                req.send()
+            } else {
+                req.header("x-paymaster-api-key", &self.api_key).send()
+            }
+        })
+        .await
+        .map_err(|e| format!("paymaster unreachable: {e}"))?;
+        if resp.status() == reqwest::StatusCode::TOO_MANY_REQUESTS {
+            return Err(format!(
+                "paymaster {method}: {}",
+                crate::gateway::RATE_LIMITED
+            ));
+        }
         let v: Value = resp
             .json()
             .await
