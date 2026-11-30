@@ -27,6 +27,7 @@ pub mod log;
 pub mod node;
 pub mod server;
 pub mod session;
+pub mod sponsor;
 pub mod store;
 pub mod strk20;
 pub mod usage;
