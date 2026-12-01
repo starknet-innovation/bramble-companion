@@ -63,7 +63,7 @@ and emits an `approval-request` event to the frontend. The frontend shows
 **Non-invasive notification (no focus stealing):** on a new request the bridge
 does **not** raise the window. It emits the event and updates three pending
 indicators via `refresh_tray` (cleared on response/timeout): the **tray icon**
-gets a red-dot overlay + "N pending" tooltip, and the **Dock tile** gets a
+gets a dot overlay + "N pending" tooltip, and the **Dock tile** gets a
 **badge count** (`WebviewWindow::set_badge_count`, macOS — needs the `Regular`
 activation policy so a Dock tile exists). The frontend (`notify.ts`) also posts a
 menu-bar **notification with Approve / Deny buttons**
@@ -71,7 +71,7 @@ menu-bar **notification with Approve / Deny buttons**
 `respond_approval` on the front-of-queue request).
 
 Indicator reliability, in order: the in-app **`ApprovalDialog`** is the
-ground-truth prompt; the **Dock badge** + **tray red-dot** always reflect pending
+ground-truth prompt; the **Dock badge** + **tray dot** always reflect pending
 count; the **OS notification** is best-effort — it needs notification permission
 (System Settings → Notifications → Bramble Companion) and is most reliable from the
 **installed, bundled app**, not `tauri dev`. All of this is **GUI, not
@@ -94,14 +94,16 @@ doesn't count. For fully-unattended agents, set 0.
 
 ### Icons
 
-All icons derive from one source, `app-icon.png` (a Starknet-palette themed mark
-— navy + salmon — **not** the official trademarked logo; drop in the real PNG
-and re-run `npm run tauri icon app-icon.png` to swap). `tauri icon` regenerates
-the app/Dock/window set **and** `icons/128x128.png`, which the **tray** also uses
-(`include_bytes!`), so changing the source updates the menu-bar icon too. The
-pending **red-dot** variant is overlaid on that same base **at runtime** (via the
-`image` crate → `Image::new_owned`), so it always matches the current icon. Needs
-tauri's `image-png` feature.
+The app, Dock and window icons derive from `app-icon.png`, a 1024 px render of
+the Bramble mark (`docs/chrome-web-store/assets/icon.svg` in
+starknet-innovation/bramble); re-run `npm run tauri icon app-icon.png` after
+changing it. The **tray** uses its own `icons/tray.png`: the same bird in black on
+transparent, rendered from `tray-icon.svg` (`npm run tauri icon tray-icon.svg --
+--png 64 -o <dir>`, then copy `64x64.png`). It is a macOS **template image**, so
+the system tints it for a light or dark menu bar. The pending **dot** is overlaid
+on it **at runtime** (via the `image` crate → `Image::new_owned`) in the empty
+top-left corner: one colour, as a template requires. Needs tauri's `image-png`
+feature.
 
 ### IPC commands
 

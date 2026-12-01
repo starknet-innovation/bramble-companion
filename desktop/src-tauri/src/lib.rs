@@ -29,27 +29,30 @@ use zeroize::Zeroizing;
 use wallet_rpc::PRODUCT_NAME;
 
 const TRAY_ID: &str = "main-tray";
-/// The tray icon is derived from the same generated icon as the app/Dock icon
-/// (`tauri icon` regenerates `128x128.png`), so changing `app-icon.png` updates
-/// the menu-bar icon too. The pending "red dot" variant is overlaid at runtime.
-const TRAY_BASE: &[u8] = include_bytes!("../icons/128x128.png");
+/// The menu-bar icon: the Bramble mark in black on transparent (rendered from
+/// `desktop/tray-icon.svg`). It is set as a macOS template image, so the system
+/// tints it to suit a light or dark menu bar. The Dock/app icon is separate
+/// (`app-icon.png` → `tauri icon`).
+const TRAY_BASE: &[u8] = include_bytes!("../icons/tray.png");
 
 fn tray_image(dot: bool) -> Option<Image<'static>> {
     if !dot {
         return Image::from_bytes(TRAY_BASE).ok();
     }
-    // Overlay a red notification dot (top-right) on the base icon.
+    // Overlay a notification dot in the empty top-left corner, clear of the
+    // bird. A template image is drawn in a single colour, so the dot cannot be
+    // red; the Dock badge carries the red.
     let mut rgba = image::load_from_memory(TRAY_BASE).ok()?.to_rgba8();
     let (w, h) = rgba.dimensions();
-    let (cx, cy, r) = (w as f32 * 0.74, h as f32 * 0.26, w as f32 * 0.20);
-    let ring = w as f32 * 0.04;
+    let (cx, cy, r) = (w as f32 * 0.17, h as f32 * 0.17, w as f32 * 0.15);
+    let gap = w as f32 * 0.06;
     for y in 0..h {
         for x in 0..w {
             let d = (((x as f32 - cx).powi(2)) + ((y as f32 - cy).powi(2))).sqrt();
             if d <= r {
-                rgba.put_pixel(x, y, image::Rgba([255, 59, 48, 255])); // red
-            } else if d <= r + ring {
-                rgba.put_pixel(x, y, image::Rgba([245, 245, 250, 255])); // light border
+                rgba.put_pixel(x, y, image::Rgba([0, 0, 0, 255]));
+            } else if d <= r + gap {
+                rgba.put_pixel(x, y, image::Rgba([0, 0, 0, 0]));
             }
         }
     }
@@ -71,6 +74,7 @@ fn refresh_tray(app: &AppHandle, pending: usize) {
     let res = app.run_on_main_thread(move || {
         if let Some(tray) = handle.tray_by_id(TRAY_ID) {
             let _ = tray.set_icon(tray_image(pending > 0));
+            let _ = tray.set_icon_as_template(true);
             let tip = if pending > 0 {
                 format!("{PRODUCT_NAME} — {pending} pending request(s)")
             } else {
@@ -1213,7 +1217,7 @@ pub fn run() {
                 .tooltip(format!("{PRODUCT_NAME} — Starknet wallet companion"))
                 .menu(&menu);
             if let Some(icon) = tray_image(false) {
-                tray = tray.icon(icon);
+                tray = tray.icon(icon).icon_as_template(true);
             }
             let tray = tray
                 .show_menu_on_left_click(true)
