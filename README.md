@@ -180,8 +180,11 @@ What every release guarantees:
 - **Least privilege.** Workflow tokens are read-only except in the one job that
   creates the release. Manual desktop releases run from `main` only.
 - **Unsigned desktop apps, and the release notes say so.** The `.dmg`/`.app`
-  are not code-signed or notarized yet: macOS users must right-click → Open, and
-  should verify the download first.
+  are ad-hoc signed but not notarized, so macOS says it cannot verify the app is
+  free of malware. Verify the download first, then either use System Settings →
+  Privacy & Security → Open Anyway, or run
+  `xattr -dr com.apple.quarantine "/Applications/Bramble Companion.app"`.
+  Right-click → Open no longer bypasses this on macOS 15 and later.
 
 Before publishing a draft, check the attached files and notes, then press
 *Publish* on the release page.
