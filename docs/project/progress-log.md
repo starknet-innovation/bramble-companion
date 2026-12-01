@@ -8,6 +8,26 @@ Use the [entry template](#entry-template) at the bottom for every new entry.
 
 ---
 
+## 2026-12-01 — Release 0.6.0 prepared
+
+**Did**
+- Bumped the workspace, the desktop crate, `tauri.conf.json` and
+  `desktop/package.json` to 0.6.0, with their lockfiles.
+- Since 0.5.0: mainnet is off by default (#79); `companion_sponsorTransaction`
+  for SNIP-9 v2 sponsored calls (#74); the RPC and the STRK20 mainnet relay
+  default to the Bramble wallet gateway, with overrides under Settings →
+  Advanced, and remote calls back off on HTTP 429 (#82); a clearer error when a
+  node can't estimate a declare (#90); the Bramble icon for the app, and a
+  template bird in the menu bar; the experimental warning in the app and DMG;
+  MIT licence.
+- The gateway owner agreed to the gateway defaults shipping in this release.
+
+**Next / Resume**
+- The opt-in usage headers (#93) stay held until the gateway accepts the
+  `desktop` platform value.
+
+---
+
 ## 2026-11-25 — "Experimental" shown in the app and in release notes
 
 **Did**
