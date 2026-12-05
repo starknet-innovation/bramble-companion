@@ -241,10 +241,13 @@ impl HttpStarknetRpc {
     async fn call(&self, method: &str, params: Value) -> Result<Value, NodeError> {
         let body = json!({ "jsonrpc": "2.0", "id": 1, "method": method, "params": params });
         let target = self.url.read().unwrap().clone();
-        let mut resp =
-            crate::gateway::send_with_backoff(|| self.client.post(&target).json(&body).send())
-                .await
-                .map_err(|e| NodeError::Transport(e.to_string()))?;
+        let mut resp = crate::gateway::send_with_backoff(|| {
+            crate::gateway::with_telemetry(self.client.post(&target), &target)
+                .json(&body)
+                .send()
+        })
+        .await
+        .map_err(|e| NodeError::Transport(e.to_string()))?;
 
         // One-hop redirect (e.g. http→https), re-POSTing the body, then cache it.
         if resp.status().is_redirection() {
@@ -254,10 +257,13 @@ impl HttpStarknetRpc {
                 .and_then(|v| v.to_str().ok())
                 .map(str::to_string)
             {
-                resp =
-                    crate::gateway::send_with_backoff(|| self.client.post(&loc).json(&body).send())
-                        .await
-                        .map_err(|e| NodeError::Transport(e.to_string()))?;
+                resp = crate::gateway::send_with_backoff(|| {
+                    crate::gateway::with_telemetry(self.client.post(&loc), &loc)
+                        .json(&body)
+                        .send()
+                })
+                .await
+                .map_err(|e| NodeError::Transport(e.to_string()))?;
                 *self.url.write().unwrap() = loc;
             }
         }

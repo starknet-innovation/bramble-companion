@@ -138,6 +138,15 @@ was refused before processing, so resending even a paymaster execute cannot subm
 after retrying with backoff: wait a minute and try again"). The bundled prover CLI makes its own
 RPC calls and does not use this; its 429s are classified in `prover::snip36`.
 
+**Opt-in telemetry (#82).** When the user opts in (desktop Settings, off by default),
+`gateway::with_telemetry` adds the gateway's analytics headers (`X-MC-Installation-ID`,
+`X-MC-App-Version`, `X-MC-Platform: desktop`, `X-MC-Release-Channel`) to requests whose origin is
+exactly `https://wallet.nodes.starknet.org`, and to nothing else: not a user-entered node, not AVNU,
+not a lookalike host. The installation ID is a random UUIDv4 the desktop app creates on the first
+opt-in and keeps across upgrades; no account or flow identifiers are sent. The setting is
+process-wide (`gateway::set_telemetry`), applied at startup and on every Settings save. The bundled
+prover CLI's own RPC calls don't carry the headers.
+
 `node.rs` is the I/O seam for Starknet (Phase 2). `StarknetRpc` (trait) exposes
 `get_nonce`, `estimate_invoke`, `add_invoke`; `HttpStarknetRpc` is the reqwest
 JSON-RPC impl. Nodes are kept **per network** (`HashMap<ChainId, _>` behind an `RwLock`), so

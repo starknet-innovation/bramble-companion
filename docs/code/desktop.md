@@ -173,6 +173,9 @@ Since #82 the URL fields sit under an **Advanced** disclosure and an empty one
 means Bramble's wallet gateway (`wallet.nodes.starknet.org/rpc/{network}/v0_10`):
 `Settings::effective_rpc` resolves it, for the wallet node and, mirrored by
 `sync_prover_rpc`, for proving. Every network therefore always has a node.
+A **Share usage metrics** checkbox (`telemetry_enabled`, off by default) turns on
+the gateway's analytics headers (see `docs/code/wallet-rpc.md`); `set_settings`
+creates `installation_id` on the first opt-in and never takes it from the UI.
 
 Its **Private balances (STRK20)** section edits each network's pool (empty =
 canonical; a set pool shows a warning that every STRK20 call uses it), deposit
